@@ -3,6 +3,11 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+type InstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+};
+
 type NavigationProps = {
   current: "/" | "/focus" | "/budget" | "/reminders";
   theme: "light" | "dark";
@@ -19,7 +24,38 @@ const links = [
 
 export default function Navigation({ current, theme, onToggleTheme, className = "" }: NavigationProps) {
   const [open, setOpen] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState(false);
+  const [installHelp, setInstallHelp] = useState("");
   const root = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const standaloneQuery = window.matchMedia("(display-mode: standalone)");
+    const updateInstalledState = () => {
+      const navigatorWithStandalone = navigator as Navigator & { standalone?: boolean };
+      setIsInstalled(standaloneQuery.matches || navigatorWithStandalone.standalone === true);
+    };
+    const captureInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as InstallPromptEvent);
+    };
+    const handleInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+      setInstallHelp("");
+      setOpen(false);
+    };
+
+    updateInstalledState();
+    window.addEventListener("beforeinstallprompt", captureInstallPrompt);
+    window.addEventListener("appinstalled", handleInstalled);
+    standaloneQuery.addEventListener("change", updateInstalledState);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", captureInstallPrompt);
+      window.removeEventListener("appinstalled", handleInstalled);
+      standaloneQuery.removeEventListener("change", updateInstalledState);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -37,6 +73,23 @@ export default function Navigation({ current, theme, onToggleTheme, className = 
     };
   }, [open]);
 
+  async function installApp() {
+    if (!installPrompt) {
+      const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+      setInstallHelp(isIOS
+        ? "Tap Share in your browser, then choose Add to Home Screen."
+        : "In Chrome, open ⋮ and choose Install app or Add to Home screen.");
+      return;
+    }
+
+    const prompt = installPrompt;
+    setInstallPrompt(null);
+    setInstallHelp("");
+    setOpen(false);
+    await prompt.prompt();
+    await prompt.userChoice;
+  }
+
   return (
     <nav ref={root} className={`site-navigation top-right ${className}`} aria-label="Main navigation">
       <button className={`site-navigation-toggle ${open ? "is-open" : ""}`} type="button" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="site-navigation-menu" onClick={() => setOpen((value) => !value)}>
@@ -44,6 +97,10 @@ export default function Navigation({ current, theme, onToggleTheme, className = 
       </button>
       <div id="site-navigation-menu" className={`site-navigation-menu ${open ? "is-open" : ""}`}>
         {links.map(({ href, label }) => <Link key={href} className={`site-nav-link ${current === href ? "active" : ""}`} href={href} aria-current={current === href ? "page" : undefined} onClick={() => setOpen(false)}>{label}</Link>)}
+        {!isInstalled && <>
+          <button className="install-app-button" type="button" onClick={installApp}>＋ Install app</button>
+          {installHelp && <p className="install-app-help" role="status">{installHelp}</p>}
+        </>}
         <button className="theme-toggle" type="button" onClick={() => { onToggleTheme(); setOpen(false); }} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`} aria-pressed={theme === "dark"}>{theme === "light" ? "☾ Dark mode" : "☀ Light mode"}</button>
       </div>
     </nav>
