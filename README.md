@@ -22,3 +22,7 @@ Google's public visualization endpoint is read-only. The included `google-apps-s
 5. Restart the app. Editing a word or marking it done will then write the meaning, example sentences, and status back to the sheet. The bridge adds a `Status` column in H when first used.
 
 Keep the URL and token in server-side environment variables; do not put them in client code. The app stores a local copy of edits and progress in the browser until the write bridge is connected.
+
+## Enable server storage for Goal Roulette
+
+Goal Roulette stores each browser's goals in the `Goal Tasks` tab of the same spreadsheet through the Apps Script bridge. After adding the updated `google-apps-script/Code.gs` to Apps Script, redeploy the Web app and configure `GOOGLE_APPS_SCRIPT_URL` and `GOOGLE_APPS_SCRIPT_TOKEN` in the Next.js server environment (including the Vercel project). The page keeps only a random browser ID locally so the server can return that browser's goals. If the bridge is not configured, the page reports that server storage is unavailable and does not claim additions or deletions were saved.

@@ -5,15 +5,20 @@ import { useEffect, useState } from "react";
 import Navigation from "../Navigation";
 
 const palette = ["#e9a44b", "#73a79d", "#e47764", "#8e83bd", "#d9bd64", "#5989a0", "#c57b9a", "#79a86b"];
-const starter = ["Read for 20 minutes", "Go for a walk", "Tidy your space", "Practice a new skill"];
+type Goal = { id: string; text: string };
 
 export default function GoalRoulettePage() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [goals, setGoals] = useState(starter);
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [ownerId, setOwnerId] = useState("");
   const [input, setInput] = useState("");
   const [turn, setTurn] = useState(0);
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadingGoals, setLoadingGoals] = useState(true);
+  const [savingGoal, setSavingGoal] = useState(false);
+  const [deletingGoal, setDeletingGoal] = useState("");
+  const [storageError, setStorageError] = useState("");
   const slice = 360 / Math.max(1, goals.length);
   const gradient = goals.map((_, i) => `${palette[i % palette.length]} ${i * slice}deg ${(i + 1) * slice}deg`).join(", ");
 
@@ -21,6 +26,19 @@ export default function GoalRoulettePage() {
     const savedTheme = localStorage.getItem("wordwise-theme-v1") === "dark" ? "dark" : "light";
     setTheme(savedTheme);
     document.documentElement.dataset.theme = savedTheme;
+
+    const savedOwnerId = localStorage.getItem("wordwise-goal-owner-v1");
+    const nextOwnerId = savedOwnerId || crypto.randomUUID();
+    if (!savedOwnerId) localStorage.setItem("wordwise-goal-owner-v1", nextOwnerId);
+    setOwnerId(nextOwnerId);
+    fetch(`/api/goals?ownerId=${encodeURIComponent(nextOwnerId)}`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not load saved goals.");
+        setGoals(Array.isArray(data.goals) ? data.goals : []);
+      })
+      .catch((error: unknown) => setStorageError(error instanceof Error ? error.message : "Could not load saved goals."))
+      .finally(() => setLoadingGoals(false));
   }, []);
 
   function toggleTheme() {
@@ -30,12 +48,41 @@ export default function GoalRoulettePage() {
     document.documentElement.dataset.theme = nextTheme;
   }
 
-  function add(event: React.FormEvent<HTMLFormElement>) {
+  async function add(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!input.trim()) return;
-    setGoals((items) => [...items, input.trim()]);
-    setInput("");
-    setResult("");
+    const text = input.trim();
+    if (!text || !ownerId || savingGoal) return;
+    setSavingGoal(true);
+    setStorageError("");
+    try {
+      const response = await fetch("/api/goals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ownerId, text }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not save this goal.");
+      setGoals((items) => [...items, data.goal as Goal]);
+      setInput("");
+      setResult("");
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : "Could not save this goal.");
+    } finally {
+      setSavingGoal(false);
+    }
+  }
+
+  async function removeGoal(goal: Goal) {
+    if (!ownerId || deletingGoal) return;
+    setDeletingGoal(goal.id);
+    setStorageError("");
+    try {
+      const response = await fetch("/api/goals", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ownerId, id: goal.id }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not delete this goal.");
+      setGoals((items) => items.filter((item) => item.id !== goal.id));
+      setResult("");
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : "Could not delete this goal.");
+    } finally {
+      setDeletingGoal("");
+    }
   }
 
   function spin() {
@@ -44,7 +91,7 @@ export default function GoalRoulettePage() {
     const target = 360 - (winner * slice + slice / 2);
     setTurn((current) => current + 1800 + ((target - current % 360 + 360) % 360));
     setBusy(true);
-    window.setTimeout(() => { setResult(goals[winner]); setBusy(false); }, 4200);
+    window.setTimeout(() => { setResult(goals[winner].text); setBusy(false); }, 4200);
   }
 
   return <main className="page"><div className="app-shell">
@@ -54,13 +101,14 @@ export default function GoalRoulettePage() {
       <div className="wheel-column"><div className="wheel-wrap"><i className="pointer"/><div className="wheel" style={{ background: `conic-gradient(${gradient || "#e9a44b 0deg 360deg"})`, transform: `rotate(${turn}deg)` }}>
         {goals.map((goal, i) => {
           const angle = i * slice + slice / 2;
-          return <span className="label" key={`${goal}-${i}`} style={{ "--angle": `${angle}deg`, "--counter-angle": `${-angle}deg` } as React.CSSProperties}>{goal}</span>;
+          return <span className="label" key={goal.id} style={{ "--angle": `${angle}deg`, "--counter-angle": `${-angle}deg` } as React.CSSProperties}>{goal.text}</span>;
         })}<b className={`hub ${result ? "hub-result" : ""}`} aria-live="polite">{result || "✳"}</b>
       </div></div><button className="spin" onClick={spin} disabled={busy || !goals.length}>{busy ? "SPINNING…" : "SPIN THE WHEEL"}<span>↗</span></button><small>{goals.length} goals in the mix</small>
       <div className="result" aria-live="polite">{result && <><span>THE WHEEL HAS SPOKEN</span><strong>{result}</strong><small>One thing at a time. You’ve got this.</small></>}</div></div>
       <aside><div className="heading"><div><div className="eyebrow">YOUR LINEUP</div><h2>Goals to go</h2></div><b>{String(goals.length).padStart(2, "0")}</b></div>
-        <form onSubmit={add}><label className="sr" htmlFor="goal">Add a goal</label><input id="goal" value={input} onChange={(e) => setInput(e.target.value)} placeholder="What do you want to do?" maxLength={64}/><button aria-label="Add goal">+</button></form>
-        <div className="list">{goals.length ? goals.map((goal, i) => <div className="row" key={`${goal}-${i}`}><i style={{ background: palette[i % palette.length] }}/><span>{goal}</span><button className="remove" aria-label={`Remove ${goal}`} onClick={() => { setGoals((items) => items.filter((_, index) => index !== i)); setResult(""); }}>×</button></div>) : <p className="empty">Your wheel is waiting.<br/>Add a goal above to begin.</p>}</div>
+        <form onSubmit={add}><label className="sr" htmlFor="goal">Add a goal</label><input id="goal" value={input} onChange={(e) => setInput(e.target.value)} placeholder="What do you want to do?" maxLength={64}/><button aria-label="Add goal" disabled={savingGoal || !ownerId}>{savingGoal ? "…" : "+"}</button></form>
+        {storageError && <p className="storage-error" role="status">{storageError}</p>}
+        <div className="list">{loadingGoals ? <p className="empty">Loading saved goals…</p> : goals.length ? goals.map((goal, i) => <div className="row" key={goal.id}><i style={{ background: palette[i % palette.length] }}/><span>{goal.text}</span><button className="remove" aria-label={`Delete ${goal.text}`} title="Delete goal" disabled={deletingGoal === goal.id} onClick={() => void removeGoal(goal)}>{deletingGoal === goal.id ? "…" : "×"}</button></div>) : <p className="empty">Your wheel is waiting.<br/>Add a goal above to begin.</p>}</div>
         <div className="foot">✦ &nbsp; Every spin is a fresh start.</div></aside>
     </section><footer>SMALL STEPS STILL MOVE YOU FORWARD &nbsp; ✳</footer>
     <style jsx>{`
@@ -102,6 +150,7 @@ export default function GoalRoulettePage() {
       .page .result span { font-size: 11px; }
       .page .result strong { font-size: 21px; }
       .page .result small { font-size: 12px; }
+      .page .storage-error { margin: -3px 0 12px; color: #a33f35; font-size: 13px; line-height: 1.45; }
       @media (max-width: 800px) { .page .app-shell { padding: 0 22px; } .page .layout { grid-template-columns: 1fr; gap: 20px; } .page .label { --label-offset: -94px; width: min(104px, 31vw); font-size: 11px; padding: 4px 6px; } }
       @media (max-width: 480px) { .page .app-shell { padding: 0 16px; } }
     `}</style>
