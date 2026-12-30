@@ -9,7 +9,7 @@ type InstallPromptEvent = Event & {
 };
 
 type NavigationProps = {
-  current: "/" | "/focus" | "/budget" | "/reminders";
+  current: "/" | "/focus" | "/budget" | "/reminders" | "/goal-roulette";
   theme: "light" | "dark";
   onToggleTheme: () => void;
   className?: string;
@@ -20,6 +20,7 @@ const links = [
   { href: "/focus" as const, label: "Focus" },
   { href: "/budget" as const, label: "Budget" },
   { href: "/reminders" as const, label: "Reminders" },
+  { href: "/goal-roulette" as const, label: "Goal Roulette" },
 ];
 
 export default function Navigation({ current, theme, onToggleTheme, className = "" }: NavigationProps) {
